@@ -78,3 +78,15 @@ Os registros podem ser exportados em CSV pela interface. Remover os dados locais
 ## Desenvolvimento local
 
 O projeto não usa gerenciador de pacotes ou etapa de build. Como a aplicação usa módulos JavaScript, é preferível acessá-la por um servidor estático local ou pela publicação web, em vez de abrir diretamente o arquivo com `file://`.
+
+## Importar espelho PROCERGS
+
+Na interface web, use a área **Importar espelho PROCERGS** para colar a consulta do cartão ponto. O texto é analisado em uma prévia antes de qualquer alteração no histórico.
+
+- Reconhece os períodos, datas e os quatro horários registrados.
+- Identifica feriados, sábados, domingos e situações como `DIS H`.
+- Não importa linhas incompletas ou sem as quatro batidas.
+- Aplica todas as regras configuradas da jornada ao horário ajustado.
+- Sugere ajustes entre 30 minutos e 2 horas em qualquer uma das quatro batidas, priorizando o excesso real da jornada.
+- Cada ajuste é reavaliado em conjunto com todas as demais batidas e todas as regras configuradas do perfil.
+- Nunca salva automaticamente: o usuário confirma individualmente os dias aptos.
