@@ -304,7 +304,7 @@ export function calculateWorkedMinutes({ entry1, exit1, entry2, exit2, nowMinute
     return total;
 }
 
-export function calculateTargetExit({ entry1, exit1, entry2, targetMinutes = DEFAULT_TARGET_MINUTES }) {
+export function calculateTargetExit({ entry1, exit1, entry2, targetMinutes = DEFAULT_TARGET_MINUTES, workProfile = DEFAULT_WORK_PROFILE }) {
     const e1 = parseMinutes(entry1);
     const s1 = parseMinutes(exit1);
     const e2 = parseMinutes(entry2);
@@ -313,14 +313,35 @@ export function calculateTargetExit({ entry1, exit1, entry2, targetMinutes = DEF
         return null;
     }
 
+    const profile = normalizeWorkProfile(workProfile);
     const morningWorked = s1 - e1;
     const remaining = Math.max(0, targetMinutes - morningWorked);
+    const mathExit = remaining === 0 ? e2 : e2 + remaining;
 
-    if (remaining === 0) {
-        return { label: 'Meta atingida', minutes: e2 };
+    let minAllowedExit = 0;
+    const { rules } = profile;
+
+    if (rules.exitWindow.enabled) {
+        minAllowedExit = Math.max(minAllowedExit, rules.exitWindow.start);
     }
 
-    return { label: formatMinutesToTime(e2 + remaining), minutes: e2 + remaining };
+    if (rules.corePeriods.enabled) {
+        const latestCoreEnd = rules.corePeriods.periods.reduce(
+            (latest, period) => Math.max(latest, period.end),
+            0
+        );
+        minAllowedExit = Math.max(minAllowedExit, latestCoreEnd);
+    }
+
+    const idealExit = Math.max(mathExit, minAllowedExit);
+
+    return {
+        label: idealExit > mathExit ? formatMinutesToTime(idealExit) : (remaining === 0 ? 'Meta atingida' : formatMinutesToTime(idealExit)),
+        minutes: idealExit,
+        mathExit,
+        minAllowedExit,
+        adjustedByProfileFloor: idealExit > mathExit
+    };
 }
 
 export function calculateBalance(workedMinutes, targetMinutes = DEFAULT_TARGET_MINUTES) {
@@ -335,7 +356,7 @@ export function calculateSummary({ entry1, exit1, entry2, exit2, targetWorkHours
     const workedMinutes = calculateWorkedMinutes({ entry1, exit1, entry2, exit2, nowMinutes });
     const balanceMinutes = calculateBalance(workedMinutes, targetMinutes);
     const remainingMinutes = Math.max(0, targetMinutes - workedMinutes);
-    const targetExit = calculateTargetExit({ entry1, exit1, entry2, targetMinutes });
+    const targetExit = calculateTargetExit({ entry1, exit1, entry2, targetMinutes, workProfile: profile });
     const progressPct = targetMinutes > 0 ? Math.min(100, Math.max(0, Math.round((workedMinutes / targetMinutes) * 100))) : 0;
     const hoursDecimal = (remainingMinutes / 60).toFixed(2);
 

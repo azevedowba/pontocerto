@@ -11,6 +11,7 @@ Aplicação estática para registro e acompanhamento da jornada de trabalho. O P
 - Validação da sequência das quatro batidas e destaque dos campos fora das regras ativas.
 - Histórico: cada salvamento válido acrescenta um registro, inclusive quando já existe outro para a mesma data.
 - Previsão de término e notificações do navegador, quando a pessoa permite notificações.
+- O horário ideal de saída sempre respeita o maior limite ativo da janela de saída e dos períodos núcleo da tarde.
 - Exportação do histórico em CSV.
 - Extensão para Chrome/Edge com registro rápido dos horários e acesso ao histórico da aplicação web.
 

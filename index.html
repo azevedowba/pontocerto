@@ -625,7 +625,12 @@
             document.getElementById('progress-bar').setAttribute('aria-valuenow', String(summary.progressPct));
             document.getElementById('vpn-calculated-hours').innerText = `${summary.hoursDecimal} Horas (${summary.remainingMinutes} minutos)`;
             document.getElementById('cmd-output').innerText = `python disconnect_vpn.py --hours ${summary.hoursDecimal}`;
-            document.getElementById('target-exit-subtext').innerText = `Para cumprir ${formatMinutesToHM(summary.targetMinutes)} de trabalho líquido`;
+            const targetExitSubtext = document.getElementById('target-exit-subtext');
+            if (summary.targetExit?.adjustedByProfileFloor) {
+                targetExitSubtext.innerText = `Meta líquida às ${formatMinutesToTime(summary.targetExit.mathExit)}; mínimo do perfil às ${formatMinutesToTime(summary.targetExit.minAllowedExit)}`;
+            } else {
+                targetExitSubtext.innerText = `Para cumprir ${formatMinutesToHM(summary.targetMinutes)} de trabalho líquido`;
+            }
 
             const targetExitDisplay = document.getElementById('target-exit-display');
             if (summary.targetExit) {
@@ -707,10 +712,16 @@
                 }
 
                 if (e1 !== null && s1 !== null && s1 > e1 && e2 !== null) {
-                    const targetMins = workProfile.targetMinutes;
-                    const shift1Worked = Math.max(0, s1 - e1);
-                    const remainingAfterMorning = Math.max(0, targetMins - shift1Worked);
-                    const targetExitMin = e2 + remainingAfterMorning;
+                    const liveSummary = calculateSummary({
+                        entry1: formatMinutesToTime(e1),
+                        exit1: formatMinutesToTime(s1),
+                        entry2: formatMinutesToTime(e2),
+                        exit2: s2 !== null ? formatMinutesToTime(s2) : formatMinutesToTime(e2),
+                        workProfile
+                    });
+                    const targetExitMin = liveSummary.targetExit?.minutes ?? null;
+
+                    if (targetExitMin === null) return;
 
                     const now = new Date();
                     const currentSecs = now.getHours() * 3600 + now.getMinutes() * 60 + now.getSeconds();
@@ -719,7 +730,7 @@
 
                     if (diffSecs <= 0) {
                         document.getElementById('countdown-text').innerText = "00:00:00";
-                        document.getElementById('countdown-subtext').innerText = `Meta de ${formatMinutesToHM(targetMins)} atingida! Hora de sair.`;
+                        document.getElementById('countdown-subtext').innerText = `Meta de ${formatMinutesToHM(workProfile.targetMinutes)} atingida! Hora de sair.`;
                         checkAndSendNotification();
                     } else {
                         const h = Math.floor(diffSecs / 3600);

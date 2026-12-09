@@ -151,7 +151,13 @@ function updateTargetExitSuggestion(targetExit, targetMinutes) {
   const display = el('target-exit-display');
   const subtext = el('target-exit-subtext');
   if (display) display.innerText = targetExit ? targetExit.label : '--:--';
-  if (subtext) subtext.innerText = `Para cumprir ${formatMinutesToHM(targetMinutes)} de trabalho líquido`;
+  if (subtext) {
+    if (targetExit?.adjustedByProfileFloor) {
+      subtext.innerText = `Meta líquida às ${formatMinutesToTime(targetExit.mathExit)}; mínimo do perfil às ${formatMinutesToTime(targetExit.minAllowedExit)}`;
+    } else {
+      subtext.innerText = `Para cumprir ${formatMinutesToHM(targetMinutes)} de trabalho líquido`;
+    }
+  }
 }
 
 function updateComplianceUI(compliance) {
