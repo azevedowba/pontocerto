@@ -63,6 +63,12 @@ export function saveHistoryItem({ date, entry1, exit1, entry2, exit2, workProfil
   const profile = normalizeWorkProfile(selectedProfile);
   const summary = calculateSummary({ entry1, exit1, entry2, exit2, workProfile: profile });
   if (!summary.validation.valid) return summary.validation;
+  if (!summary.compliance.isConforme) {
+    return {
+      valid: false,
+      message: summary.compliance.messages.join(' ')
+    };
+  }
 
   const { workedMinutes: worked, balanceMinutes: balance } = summary;
   const item = { date, e1: entry1, s1: exit1, e2: entry2, s2: exit2, worked, balance, workProfile: profile };
@@ -124,9 +130,6 @@ const getValue = (id) => {
   return element ? element.value : '';
 };
 
-const DEFAULT_LUNCH_DURATION_MINUTES = 60; // 1 hora de almoço
-const DEFAULT_MORNING_SHIFT_MINUTES = 4 * 60; // 4 horas de turno da manhã
-
 function updateInputSuggestions(entry1, exit1, entry2) {
   const entry1Input = el(ids.entry1);
   const exit1Input = el(ids.exit1);
@@ -140,10 +143,24 @@ function updateInputSuggestions(entry1, exit1, entry2) {
   const e2m = parseMinutes(entry2);
 
   if (e1m !== null && exit1Input && !exit1Input.value) {
-    exit1Input.placeholder = formatMinutesToTime(e1m + DEFAULT_MORNING_SHIFT_MINUTES);
+    const morningCoreEnd = workProfile.rules.corePeriods.enabled
+      ? workProfile.rules.corePeriods.periods[0].end
+      : e1m + workProfile.rules.shiftDuration.minMinutes;
+    const suggestedExit1 = Math.max(
+      e1m + workProfile.rules.shiftDuration.minMinutes,
+      morningCoreEnd
+    );
+    exit1Input.placeholder = formatMinutesToTime(suggestedExit1);
   }
   if (s1m !== null && entry2Input && !entry2Input.value) {
-    entry2Input.placeholder = formatMinutesToTime(s1m + DEFAULT_LUNCH_DURATION_MINUTES);
+    const afternoonCoreStart = workProfile.rules.corePeriods.enabled
+      ? workProfile.rules.corePeriods.periods[1].start
+      : s1m + workProfile.rules.lunchDuration.minMinutes;
+    const suggestedEntry2 = Math.max(
+      s1m + workProfile.rules.lunchDuration.minMinutes,
+      afternoonCoreStart
+    );
+    entry2Input.placeholder = formatMinutesToTime(suggestedEntry2);
   }
 }
 
@@ -152,7 +169,9 @@ function updateTargetExitSuggestion(targetExit, targetMinutes) {
   const subtext = el('target-exit-subtext');
   if (display) display.innerText = targetExit ? targetExit.label : '--:--';
   if (subtext) {
-    if (targetExit?.adjustedByProfileFloor) {
+    if (targetExit?.impossible) {
+      subtext.innerText = `Sem combinação conforme; meta líquida às ${formatMinutesToTime(targetExit.mathExit)}.`;
+    } else if (targetExit?.adjustedByProfileFloor) {
       subtext.innerText = `Meta líquida às ${formatMinutesToTime(targetExit.mathExit)}; mínimo do perfil às ${formatMinutesToTime(targetExit.minAllowedExit)}`;
     } else {
       subtext.innerText = `Para cumprir ${formatMinutesToHM(targetMinutes)} de trabalho líquido`;

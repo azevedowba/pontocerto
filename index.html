@@ -478,9 +478,25 @@
                     document.getElementById('t-entry2').value = savedToday.e2 || '';
                     document.getElementById('t-exit2').value = savedToday.s2 || '';
                 } else {
-                    document.getElementById('t-entry1').value = '08:00';
-                    document.getElementById('t-exit1').value = '12:00';
-                    document.getElementById('t-entry2').value = '13:00';
+                    const entry1Min = workProfile.rules.entryWindow.enabled
+                        ? workProfile.rules.entryWindow.start
+                        : 8 * 60;
+                    const exit1Min = Math.max(
+                        entry1Min + workProfile.rules.shiftDuration.minMinutes,
+                        workProfile.rules.corePeriods.enabled
+                            ? workProfile.rules.corePeriods.periods[0].end
+                            : 0
+                    );
+                    const entry2Min = Math.max(
+                        exit1Min + workProfile.rules.lunchDuration.minMinutes,
+                        workProfile.rules.corePeriods.enabled
+                            ? workProfile.rules.corePeriods.periods[1].start
+                            : 0
+                    );
+
+                    document.getElementById('t-entry1').value = formatMinutesToTime(entry1Min);
+                    document.getElementById('t-exit1').value = formatMinutesToTime(exit1Min);
+                    document.getElementById('t-entry2').value = formatMinutesToTime(entry2Min);
                 }
             }
             applyDevModeUI();
@@ -626,7 +642,9 @@
             document.getElementById('vpn-calculated-hours').innerText = `${summary.hoursDecimal} Horas (${summary.remainingMinutes} minutos)`;
             document.getElementById('cmd-output').innerText = `python disconnect_vpn.py --hours ${summary.hoursDecimal}`;
             const targetExitSubtext = document.getElementById('target-exit-subtext');
-            if (summary.targetExit?.adjustedByProfileFloor) {
+            if (summary.targetExit?.impossible) {
+                targetExitSubtext.innerText = `Sem combinação conforme; meta líquida às ${formatMinutesToTime(summary.targetExit.mathExit)}.`;
+            } else if (summary.targetExit?.adjustedByProfileFloor) {
                 targetExitSubtext.innerText = `Meta líquida às ${formatMinutesToTime(summary.targetExit.mathExit)}; mínimo do perfil às ${formatMinutesToTime(summary.targetExit.minAllowedExit)}`;
             } else {
                 targetExitSubtext.innerText = `Para cumprir ${formatMinutesToHM(summary.targetMinutes)} de trabalho líquido`;
@@ -780,6 +798,7 @@
             showToast('Registro do dia salvo no histórico!');
         }
 
+        renderHistoryTable();
         function renderHistoryTable() {
             const historyData = getHistoryData();
             const tbody = document.getElementById('history-table-body');

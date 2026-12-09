@@ -333,14 +333,46 @@ export function calculateTargetExit({ entry1, exit1, entry2, targetMinutes = DEF
         minAllowedExit = Math.max(minAllowedExit, latestCoreEnd);
     }
 
-    const idealExit = Math.max(mathExit, minAllowedExit);
+    const candidateStart = Math.max(mathExit, minAllowedExit);
+    const candidateEnd = rules.exitWindow.enabled ? rules.exitWindow.end : 1439;
+
+    for (let candidate = candidateStart; candidate <= candidateEnd; candidate++) {
+        const candidateTime = formatMinutesToTime(candidate);
+        const candidateRecord = {
+            entry1,
+            exit1,
+            entry2,
+            exit2: candidateTime
+        };
+
+        const issues = getPontoFieldIssues({
+            ...candidateRecord,
+            workProfile: profile
+        });
+        const hasIssue = Object.values(issues).some(messages => messages.length > 0);
+        const workedMinutes = calculateWorkedMinutes(candidateRecord);
+        const tolerance = rules.overtimeTolerance.enabled ? rules.overtimeTolerance.minutes : 0;
+        const withinDailyRange = workedMinutes >= profile.targetMinutes
+            && workedMinutes <= profile.targetMinutes + tolerance;
+
+        if (!hasIssue && withinDailyRange) {
+            return {
+                label: formatMinutesToTime(candidate),
+                minutes: candidate,
+                mathExit,
+                minAllowedExit,
+                adjustedByProfileFloor: candidate > mathExit
+            };
+        }
+    }
 
     return {
-        label: idealExit > mathExit ? formatMinutesToTime(idealExit) : (remaining === 0 ? 'Meta atingida' : formatMinutesToTime(idealExit)),
-        minutes: idealExit,
+        label: 'Sem horário conforme',
+        minutes: null,
         mathExit,
         minAllowedExit,
-        adjustedByProfileFloor: idealExit > mathExit
+        adjustedByProfileFloor: candidateStart > mathExit,
+        impossible: true
     };
 }
 
@@ -354,7 +386,13 @@ export function calculateSummary({ entry1, exit1, entry2, exit2, targetWorkHours
     const validation = validateTimeSegments({ entry1, exit1, entry2, exit2 });
     const compliance = validatePontoCompliance({ entry1, exit1, entry2, exit2, workProfile: profile });
     const workedMinutes = calculateWorkedMinutes({ entry1, exit1, entry2, exit2, nowMinutes });
-    const balanceMinutes = calculateBalance(workedMinutes, targetMinutes);
+    const toleranceMinutes = profile.rules.overtimeTolerance.enabled ? profile.rules.overtimeTolerance.minutes : 0;
+    const rawBalanceMinutes = calculateBalance(workedMinutes, targetMinutes);
+    const balanceMinutes = workedMinutes < targetMinutes
+        ? rawBalanceMinutes
+        : workedMinutes <= targetMinutes + toleranceMinutes
+            ? 0
+            : workedMinutes - targetMinutes - toleranceMinutes;
     const remainingMinutes = Math.max(0, targetMinutes - workedMinutes);
     const targetExit = calculateTargetExit({ entry1, exit1, entry2, targetMinutes, workProfile: profile });
     const progressPct = targetMinutes > 0 ? Math.min(100, Math.max(0, Math.round((workedMinutes / targetMinutes) * 100))) : 0;
