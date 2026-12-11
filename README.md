@@ -93,3 +93,4 @@ Na interface web, use a área **Importar espelho PROCERGS** para colar a consult
 - Sugere ajustes entre 30 minutos e 2 horas em qualquer uma das quatro batidas, priorizando o excesso real da jornada.
 - Cada ajuste é reavaliado em conjunto com todas as demais batidas e todas as regras configuradas do perfil.
 - Nunca salva automaticamente: o usuário confirma individualmente os dias aptos.
+- A prévia usa uma tabela compacta com `Dia`, `Descrição`, `e1`, `s1`, `Ha`, `e2`, `s2`, `hs`, `Ex1E/Ex1S` a `Ex4E/Ex4S` e `TH`.

@@ -262,10 +262,10 @@
                 <textarea id="procergs-import-text" rows="7" placeholder="Cole aqui o texto da consulta do cartão ponto..." class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-3 text-xs font-mono text-slate-200 resize-y focus:ring-2 focus:ring-brand-500 focus:border-transparent"></textarea>
 
                 <div class="flex flex-wrap items-center justify-end gap-2 mt-3">
-                    <button type="button" onclick="clearProcergsImport()" class="px-3 py-2 rounded-xl bg-slate-700/60 hover:bg-slate-700 text-slate-300 text-xs font-medium transition">
+                    <button type="button" onclick="EspelhoPonto.clearImport()" class="px-3 py-2 rounded-xl bg-slate-700/60 hover:bg-slate-700 text-slate-300 text-xs font-medium transition">
                         <i class="fa-solid fa-trash-can mr-1"></i> Limpar
                     </button>
-                    <button type="button" onclick="analyzeProcergsImport()" class="px-3 py-2 rounded-xl bg-brand-600 hover:bg-brand-500 text-white text-xs font-medium transition">
+                    <button type="button" onclick="EspelhoPonto.analyzeImport()" class="px-3 py-2 rounded-xl bg-brand-600 hover:bg-brand-500 text-white text-xs font-medium transition">
                         <i class="fa-solid fa-magnifying-glass mr-1"></i> Analisar ponto
                     </button>
                 </div>
@@ -273,7 +273,7 @@
                 <div id="procergs-import-summary" class="hidden mt-4 pt-4 border-t border-slate-700/50"></div>
                 <div id="procergs-import-preview" class="hidden mt-4 overflow-x-auto"></div>
                 <div id="procergs-import-actions" class="hidden mt-4 flex justify-end">
-                    <button type="button" onclick="saveProcergsImportedDays()" class="px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-medium transition">
+                    <button type="button" onclick="EspelhoPonto.saveImportedDays()" class="px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-medium transition">
                         <i class="fa-solid fa-download mr-1"></i> Importar dias confirmados
                     </button>
                 </div>
@@ -446,12 +446,11 @@
         import { DEFAULT_WORK_PROFILE, getLocalDateKey, getPontoFieldIssues, formatMinutesToTime, parseMinutes, formatMinutesToHM, calculateSummary } from './shared/js/time_core.js';
         import { loadHistory, loadWorkProfile, saveHistoryItem, deleteHistoryItem as removeHistoryItem, exportHistoryCSV as exportHistoryCSVApp, getHistoryData, findHistoryItem, saveWorkProfile } from './extension/popup/app_logic.js';
         import { mountWorkProfileForm } from './shared/js/work_profile_ui.js';
+        import { initEspelhoPonto } from './shared/js/espelho_ponto.js';
 
         let timerInterval = null;
         let workProfile = loadWorkProfile();
         let isDevMode = localStorage.getItem('ponto_dev_mode') === 'true';
-        let logoClickCount = 0;
-        let procergsPreview = [];
 
         // Initialize App
         window.onload = function() {
@@ -466,6 +465,12 @@
                     document.getElementById('target-work-hours').value = formatMinutesToTime(profile.targetMinutes);
                     calculateTime();
                 }
+            });
+
+            initEspelhoPonto({
+                getWorkProfile: () => workProfile,
+                renderHistoryTable,
+                showToast
             });
 
             // Set default entry 1 to 08:00 if empty
@@ -529,13 +534,7 @@
         }
 
         function handleLogoClick() {
-            logoClickCount++;
-            if (logoClickCount >= 3) {
-                logoClickCount = 0;
-                toggleDevMode();
-            } else {
-                setTimeout(() => { logoClickCount = 0; }, 1500);
-            }
+            toggleDevMode();
         }
 
         function applyDevModeUI() {
@@ -923,10 +922,6 @@
         window.deleteHistoryItem = deleteHistoryItem;
         window.exportHistoryCSV = exportHistoryCSV;
         window.calculateTime = calculateTime;
-        window.analyzeProcergsImport = analyzeProcergsImport;
-        window.clearProcergsImport = clearProcergsImport;
-        window.recalculateProcergsRow = recalculateProcergsRow;
-        window.saveProcergsImportedDays = saveProcergsImportedDays;
 
         let notifiedToday = false;
         let notifiedDate = null;
@@ -981,315 +976,6 @@
                 toast.classList.add('opacity-0', 'translate-y-2');
                 setTimeout(() => toast.remove(), 300);
             }, 3000);
-        }
-
-        function procergsTimeToMinutes(value) {
-            const digits = String(value).replace(/\D/g, '');
-            if (!digits) return null;
-            const padded = digits.length === 3 ? `0${digits}` : digits.padStart(4, '0');
-            const hours = Number(padded.slice(0, 2));
-            const minutes = Number(padded.slice(2, 4));
-            if (hours > 23 || minutes > 59) return null;
-            return hours * 60 + minutes;
-        }
-
-        function procergsMinutesToTime(minutes) {
-            const hours = Math.floor(minutes / 60);
-            const mins = minutes % 60;
-            return `${String(hours).padStart(2, '0')}:${String(mins).padStart(2, '0')}`;
-        }
-
-        function parseProcergsDate(day, startDate, endDate) {
-            const start = new Date(startDate.getTime());
-            const end = new Date(endDate.getTime());
-            for (let date = new Date(start); date <= end; date.setDate(date.getDate() + 1)) {
-                if (date.getDate() === day) return getLocalDateKey(date);
-            }
-            return null;
-        }
-
-        function parseProcergsPeriodText(text) {
-            const periodRegex = /PERIODO\s+DE:\s*(\d{2}\/\d{2}\/\d{4})\s+ATE\s+(\d{2}\/\d{2}\/\d{4})/gi;
-            const periods = [...text.matchAll(periodRegex)];
-            const rows = [];
-
-            periods.forEach((match, periodIndex) => {
-                const startParts = match[1].split('/').map(Number);
-                const endParts = match[2].split('/').map(Number);
-                const startDate = new Date(startParts[2], startParts[1] - 1, startParts[0]);
-                const endDate = new Date(endParts[2], endParts[1] - 1, endParts[0]);
-                const segmentStart = match.index + match[0].length;
-                const segmentEnd = periods[periodIndex + 1]?.index ?? text.length;
-                const segment = text.slice(segmentStart, segmentEnd);
-
-                segment.split(/\r?\n/).forEach(rawLine => {
-                    const line = rawLine.trim();
-                    const dayMatch = line.match(/^\s*(\d{1,2})\b/);
-                    if (!dayMatch) return;
-
-                    const day = Number(dayMatch[1]);
-                    const date = parseProcergsDate(day, startDate, endDate);
-                    if (!date) return;
-
-                    const rest = line.replace(/^\s*\d{1,2}\b\s*/, '').trim();
-                    const upperRest = rest.toUpperCase();
-                    if (/^(FER|SAB|DOM|DIS\b|FOLGA|FÉRIAS)/i.test(upperRest)) {
-                        rows.push({ date, type: 'excluded', reason: rest || 'Dia não trabalhado' });
-                        return;
-                    }
-
-                    const numericValues = [...rest.matchAll(/\b\d{3,4}\b/g)].map(match => procergsTimeToMinutes(match[0])).filter(value => value !== null);
-                    if (numericValues.length < 4) {
-                        rows.push({ date, type: 'incomplete', reason: 'Marcações incompletas', values: numericValues });
-                        return;
-                    }
-
-                    rows.push({
-                        date,
-                        type: 'complete',
-                        entry1: procergsMinutesToTime(numericValues[0]),
-                        exit1: procergsMinutesToTime(numericValues[1]),
-                        entry2: procergsMinutesToTime(numericValues[2]),
-                        exit2: procergsMinutesToTime(numericValues[3])
-                    });
-                });
-            });
-
-            const unique = new Map();
-            rows.forEach(row => unique.set(row.date, row));
-            return [...unique.values()].sort((a, b) => a.date.localeCompare(b.date));
-        }
-
-        function evaluateProcergsSuggestion(row) {
-            if (row.type !== 'complete') return row;
-
-            const original = {
-                entry1: row.entry1,
-                exit1: row.exit1,
-                entry2: row.entry2,
-                exit2: row.exit2
-            };
-
-            const fields = [
-                { key: 'entry1', label: 'Entrada manhã', direction: 1 },
-                { key: 'exit1', label: 'Saída almoço', direction: -1 },
-                { key: 'entry2', label: 'Volta almoço', direction: 1 },
-                { key: 'exit2', label: 'Saída tarde', direction: -1 }
-            ];
-
-            const originalSummary = calculateSummary({ ...original, workProfile });
-            const originalExcess = Math.max(0, originalSummary.workedMinutes - workProfile.targetMinutes);
-            const candidates = Array.from({ length: 91 }, (_, index) => index + 30)
-                .sort((a, b) => Math.abs(a - originalExcess) - Math.abs(b - originalExcess) || a - b);
-
-            for (const compensation of candidates) {
-                for (const field of fields) {
-                    const originalMinutes = parseMinutes(original[field.key]);
-                    if (!Number.isInteger(originalMinutes)) continue;
-
-                    const adjustedMinutes = originalMinutes + (field.direction * compensation);
-                    if (adjustedMinutes < 0 || adjustedMinutes > 1439) continue;
-
-                    const adjustedTime = procergsMinutesToTime(adjustedMinutes);
-                    const adjusted = { ...original, [field.key]: adjustedTime };
-                    const summary = calculateSummary({ ...adjusted, workProfile });
-                    const issues = getPontoFieldIssues({ ...adjusted, workProfile });
-                    const hasIssue = Object.values(issues).some(messages => messages.length > 0);
-
-                    if (summary.validation.valid && summary.compliance.isConforme && !hasIssue) {
-                        return {
-                            ...row,
-                            original,
-                            suggestedField: field.key,
-                            suggestedFieldLabel: field.label,
-                            suggestedTime: adjustedTime,
-                            suggestedMinutes: compensation,
-                            eligible: true,
-                            reason: 'Conforme com todas as regras configuradas'
-                        };
-                    }
-                }
-            }
-
-            return {
-                ...row,
-                suggestedField: '',
-                suggestedFieldLabel: '',
-                suggestedTime: '',
-                suggestedMinutes: 0,
-                eligible: false,
-                reason: 'Nenhum ajuste nas quatro batidas preserva todas as regras configuradas.'
-            };
-        }
-
-        function recalculateProcergsRow(index) {
-            const row = procergsPreview[index];
-            if (!row || row.type !== 'complete') return;
-
-            const fieldSelect = document.getElementById(`procergs-field-${index}`);
-            const adjustedInput = document.getElementById(`procergs-adjusted-${index}`);
-            if (!fieldSelect || !adjustedInput) return;
-
-            const field = fieldSelect.value;
-            const originalMinutes = parseMinutes(row[field]);
-            const adjustedMinutes = parseMinutes(adjustedInput.value);
-
-            if (!Number.isInteger(originalMinutes) || !Number.isInteger(adjustedMinutes) || adjustedMinutes === originalMinutes) {
-                row.eligible = false;
-                row.reason = 'Informe uma batida e um horário diferentes do original.';
-                row.suggestedMinutes = 0;
-                renderProcergsPreview();
-                return;
-            }
-
-            const compensation = Math.abs(adjustedMinutes - originalMinutes);
-            const adjusted = {
-                entry1: row.entry1,
-                exit1: row.exit1,
-                entry2: row.entry2,
-                exit2: row.exit2,
-                [field]: adjustedInput.value
-            };
-
-            const summary = calculateSummary({ ...adjusted, workProfile });
-            const issues = getPontoFieldIssues({ ...adjusted, workProfile });
-            const hasIssue = Object.values(issues).some(messages => messages.length > 0);
-
-            row.eligible = compensation >= 30
-                && compensation <= 120
-                && summary.validation.valid
-                && summary.compliance.isConforme
-                && !hasIssue;
-            row.suggestedField = field;
-            row.suggestedTime = adjustedInput.value;
-            row.suggestedMinutes = compensation;
-            row.reason = row.eligible
-                ? 'Conforme com todas as regras configuradas'
-                : 'Ajuste fora das regras ou dos limites de 30 minutos a 2 horas.';
-
-            renderProcergsPreview();
-        }
-
-        function analyzeProcergsImport() {
-            const text = document.getElementById('procergs-import-text').value;
-            if (!text.trim()) {
-                showToast('Cole o conteúdo da consulta do cartão ponto.');
-                return;
-            }
-
-            const parsed = parseProcergsPeriodText(text);
-            if (!parsed.length) {
-                showToast('Não foi possível reconhecer períodos ou linhas da PROCERGS.');
-                return;
-            }
-
-            procergsPreview = parsed.map(row => evaluateProcergsSuggestion(row));
-            renderProcergsPreview();
-        }
-
-        function renderProcergsPreview() {
-            const summary = document.getElementById('procergs-import-summary');
-            const preview = document.getElementById('procergs-import-preview');
-            const actions = document.getElementById('procergs-import-actions');
-            if (!procergsPreview.length) return;
-
-            const complete = procergsPreview.filter(row => row.type === 'complete').length;
-            const eligible = procergsPreview.filter(row => row.eligible).length;
-            summary.classList.remove('hidden');
-            summary.innerHTML = `<div class="flex flex-wrap gap-3 text-xs"><span class="px-2.5 py-1 rounded-lg bg-slate-900 border border-slate-700 text-slate-300">Linhas: <strong class="text-white">${procergsPreview.length}</strong></span><span class="px-2.5 py-1 rounded-lg bg-slate-900 border border-slate-700 text-slate-300">Dias completos: <strong class="text-white">${complete}</strong></span><span class="px-2.5 py-1 rounded-lg bg-emerald-950/30 border border-emerald-800 text-emerald-300">Aptos: <strong>${eligible}</strong></span></div>`;
-
-            preview.classList.remove('hidden');
-            preview.innerHTML = `<table class="w-full text-left text-xs"><thead class="bg-slate-900/80 text-slate-400 uppercase font-semibold"><tr><th class="p-3 rounded-l-xl">Confirmar</th><th class="p-3">Data</th><th class="p-3">Batidas originais</th><th class="p-3">Batida ajustada</th><th class="p-3">Compensação</th><th class="p-3 rounded-r-xl">Situação</th></tr></thead><tbody class="divide-y divide-slate-700/50 text-slate-200">${procergsPreview.map((row, index) => {
-                if (row.type !== 'complete') {
-                    return `<tr><td class="p-3"><input type="checkbox" disabled></td><td class="p-3 font-medium text-white">${row.date}</td><td class="p-3 text-slate-500">—</td><td class="p-3">—</td><td class="p-3">—</td><td class="p-3 text-slate-400">${row.reason || 'Não utilizável'}</td></tr>`;
-                }
-                const statusClass = row.eligible ? 'text-emerald-300' : 'text-amber-300';
-                const originalText = `${row.entry1} ${row.exit1} ${row.entry2} ${row.exit2}`;
-                const suggestedField = row.suggestedField || 'entry1';
-                const fieldOptions = [
-                    ['entry1', 'Entrada manhã'],
-                    ['exit1', 'Saída almoço'],
-                    ['entry2', 'Volta almoço'],
-                    ['exit2', 'Saída tarde']
-                ].map(([key, label]) => `<option value="${key}" ${key === suggestedField ? 'selected' : ''}>${label}</option>`).join('');
-                return `<tr><td class="p-3"><input type="checkbox" data-procergs-index="${index}" ${row.eligible ? 'checked' : 'disabled'}></td><td class="p-3 font-medium text-white">${row.date}</td><td class="p-3 font-mono">${originalText}</td><td class="p-3"><div class="flex items-center gap-1.5"><select id="procergs-field-${index}" onchange="recalculateProcergsRow(${index})" ${row.eligible || row.suggestedTime ? '' : 'disabled'} class="max-w-28 bg-slate-900 border border-slate-700 rounded-lg px-1.5 py-1.5 text-white">${fieldOptions}</select><input id="procergs-adjusted-${index}" type="time" value="${row.suggestedTime || ''}" ${row.eligible || row.suggestedTime ? '' : 'disabled'} onchange="recalculateProcergsRow(${index})" class="w-28 bg-slate-900 border border-slate-700 rounded-lg px-2 py-1.5 text-white"></div></td><td class="p-3 ${statusClass}">${row.suggestedMinutes ? formatMinutesToHM(row.suggestedMinutes) : '—'}</td><td class="p-3 ${statusClass}">${row.eligible ? 'Apto para abono' : (row.reason || 'Não apto')}</td></tr>`;
-            }).join('')}</tbody></table>`;
-
-            actions.classList.remove('hidden');
-        }
-
-        function clearProcergsImport() {
-            document.getElementById('procergs-import-text').value = '';
-            procergsPreview = [];
-            document.getElementById('procergs-import-summary').classList.add('hidden');
-            document.getElementById('procergs-import-preview').classList.add('hidden');
-            document.getElementById('procergs-import-actions').classList.add('hidden');
-        }
-
-        function saveProcergsImportedDays() {
-            const code = document.getElementById('import-allowance-code').value.trim();
-            if (!code) {
-                showToast('Informe o código de abono.');
-                return;
-            }
-
-            let imported = 0;
-            let skipped = 0;
-
-            procergsPreview.forEach((row, index) => {
-                if (!row.eligible || row.type !== 'complete') return;
-                const checkbox = document.querySelector(`[data-procergs-index="${index}"]`);
-                if (!checkbox?.checked) return;
-
-                if (findHistoryItem(row.date)) {
-                    skipped++;
-                    return;
-                }
-
-                const field = document.getElementById(`procergs-field-${index}`)?.value || row.suggestedField;
-                const adjustedTime = document.getElementById(`procergs-adjusted-${index}`)?.value || row.suggestedTime;
-
-                const adjustedRecord = {
-                    entry1: row.entry1,
-                    exit1: row.exit1,
-                    entry2: row.entry2,
-                    exit2: row.exit2,
-                    [field]: adjustedTime
-                };
-
-                const originalTime = row[field];
-                const compensation = Math.abs(parseMinutes(adjustedTime) - parseMinutes(originalTime));
-                const result = saveHistoryItem({
-                    date: row.date,
-                    ...adjustedRecord,
-                    workProfile
-                });
-
-                if (result.valid) {
-                    result.item.allowance = {
-                        code,
-                        description: `Abono importado da PROCERGS — código ${code}`,
-                        minutes: compensation,
-                        field,
-                        originalTime,
-                        adjustedTime,
-                        source: 'PROCERGS'
-                    };
-                    imported++;
-                } else {
-                    showToast(result.message);
-                }
-            });
-
-            localStorage.setItem('ponto_history', JSON.stringify(getHistoryData()));
-
-            if (imported > 0) {
-                renderHistoryTable();
-                showToast(`Importados com sucesso: ${imported} dia(s).`);
-            }
-            if (skipped > 0) {
-                showToast(`Dias já existentes no histórico foram pulados: ${skipped}`);
-            }
         }
     </script>
 </body>
